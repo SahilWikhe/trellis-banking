@@ -1,0 +1,6 @@
+import { getServerSession } from "next-auth";
+import { redirect } from "next/navigation";
+import { authOptions } from "@/lib/auth";
+import { db } from "@/lib/db";
+
+export default async function SettingsPage() { const session = await getServerSession(authOptions); if (!session) redirect("/signin"); const business = await db.business.findUnique({ where: { userId: session.user.id } }); return <><h1 className="page-title">Settings</h1><p className="page-subtitle">Your organization and sandbox configuration.</p><section className="form-card card"><div className="form-grid"><div className="field"><label>Business name</label><input className="input" value={business?.legalName || ""} readOnly/></div><div className="field"><label>Industry</label><input className="input" value={business?.industry || ""} readOnly/></div><div className="field"><label>Member email</label><input className="input" value={session.user.email || ""} readOnly/></div><div className="field"><label>Column environment</label><input className="input" value="Sandbox" readOnly/></div></div><div className="alert" style={{ marginTop: 25 }}>Production activation requires a sponsor-bank relationship and a complete compliance program. This application is sandbox-only.</div></section></>; }

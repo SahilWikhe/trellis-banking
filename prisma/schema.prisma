@@ -1,0 +1,186 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  MEMBER
+  ADMIN
+}
+
+enum VerificationStatus {
+  NOT_STARTED
+  PENDING
+  VERIFIED
+  MANUAL_REVIEW
+  DENIED
+}
+
+enum TransferRail {
+  ACH
+  WIRE
+  BOOK
+}
+
+enum TransferDirection {
+  INCOMING
+  OUTGOING
+}
+
+enum TransferStatus {
+  PENDING
+  SUBMITTED
+  SETTLED
+  COMPLETED
+  RETURNED
+  FAILED
+  CANCELLED
+}
+
+model User {
+  id            String    @id @default(cuid())
+  name          String?
+  email         String?   @unique
+  emailVerified DateTime?
+  image         String?
+  role          UserRole  @default(MEMBER)
+  accounts      Account[]
+  sessions      Session[]
+  business      Business?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+}
+
+model Account {
+  id                String  @id @default(cuid())
+  userId            String
+  type              String
+  provider          String
+  providerAccountId String
+  refresh_token     String? @db.Text
+  access_token      String? @db.Text
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String? @db.Text
+  session_state     String?
+  user              User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+}
+
+model Session {
+  id           String   @id @default(cuid())
+  sessionToken String   @unique
+  userId       String
+  expires      DateTime
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model VerificationToken {
+  identifier String
+  token      String   @unique
+  expires    DateTime
+
+  @@unique([identifier, token])
+}
+
+model Business {
+  id                 String             @id @default(cuid())
+  userId             String             @unique
+  user               User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  legalName          String
+  dbaName            String?
+  legalType          String
+  industry           String
+  einLast4           String
+  addressLine1       String
+  addressLine2       String?
+  city               String
+  state              String
+  postalCode         String
+  ownerName          String
+  columnEntityId     String?            @unique
+  verificationStatus VerificationStatus @default(PENDING)
+  denialReason       String?
+  bankAccounts       BankAccount[]
+  counterparties     Counterparty[]
+  notifications      Notification[]
+  createdAt          DateTime           @default(now())
+  updatedAt          DateTime           @updatedAt
+}
+
+model BankAccount {
+  id                    String       @id @default(cuid())
+  businessId            String
+  business              Business     @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  columnBankAccountId   String       @unique
+  columnAccountNumberId String?      @unique
+  displayName           String
+  accountNumberLast4    String?
+  routingNumber         String?
+  availableBalance      BigInt       @default(0)
+  pendingBalance        BigInt       @default(0)
+  currency              String       @default("USD")
+  transfers             Transfer[]
+  createdAt             DateTime     @default(now())
+  updatedAt             DateTime     @updatedAt
+}
+
+model Counterparty {
+  id                     String   @id @default(cuid())
+  businessId             String
+  business               Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  columnCounterpartyId   String   @unique
+  name                   String
+  accountType            String
+  accountNumberLast4     String
+  routingNumber          String
+  transfers              Transfer[]
+  createdAt              DateTime @default(now())
+  updatedAt              DateTime @updatedAt
+}
+
+model Transfer {
+  id                String            @id @default(cuid())
+  bankAccountId     String
+  bankAccount       BankAccount       @relation(fields: [bankAccountId], references: [id], onDelete: Cascade)
+  counterpartyId    String?
+  counterparty      Counterparty?     @relation(fields: [counterpartyId], references: [id], onDelete: SetNull)
+  columnTransferId  String            @unique
+  idempotencyKey    String            @unique
+  rail              TransferRail
+  direction         TransferDirection
+  status            TransferStatus
+  amount            BigInt
+  description       String?
+  returnCode        String?
+  rawPayload        Json?
+  settledAt         DateTime?
+  createdAt         DateTime          @default(now())
+  updatedAt         DateTime          @updatedAt
+}
+
+model WebhookEvent {
+  id             String   @id @default(cuid())
+  columnEventId  String   @unique
+  eventType      String
+  payload        Json
+  processedAt    DateTime?
+  processingError String?
+  receivedAt     DateTime @default(now())
+}
+
+model Notification {
+  id         String   @id @default(cuid())
+  businessId String
+  business   Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  title      String
+  message    String
+  readAt     DateTime?
+  createdAt  DateTime @default(now())
+}

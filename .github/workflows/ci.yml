@@ -1,0 +1,92 @@
+name: Trellis CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      run_column_contracts:
+        description: Run live Column sandbox contract checks
+        required: false
+        default: false
+        type: boolean
+
+jobs:
+  regression:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: trellis
+          POSTGRES_PASSWORD: trellis
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U trellis"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgresql://trellis:trellis@localhost:5432/trellis_test?schema=public
+      TEST_DATABASE_URL: postgresql://trellis:trellis@localhost:5432/trellis_test?schema=public
+      SHADOW_DATABASE_URL: postgresql://trellis:trellis@localhost:5432/trellis_shadow?schema=public
+      AUTH_SECRET: ci-auth-secret
+      NEXTAUTH_SECRET: ci-auth-secret
+      NEXTAUTH_URL: http://127.0.0.1:3100
+      SMTP_HOST: localhost
+      SMTP_PORT: 1025
+      EMAIL_FROM: "Trellis <banking@localhost>"
+      COLUMN_API_KEY: test_ci_mock_only
+      COLUMN_API_BASE_URL: http://127.0.0.1:4010
+      COLUMN_WEBHOOK_SECRET: ci-webhook-secret
+      ADMIN_EMAILS: admin@e2e.local
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Create isolated databases
+        run: |
+          PGPASSWORD=trellis createdb -h localhost -U trellis trellis_test
+          PGPASSWORD=trellis createdb -h localhost -U trellis trellis_shadow
+      - run: npm audit --omit=dev
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm run db:check
+      - run: npm run test:coverage
+      - run: npm run build
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:e2e
+      - name: Upload coverage
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage
+          path: coverage
+      - name: Upload browser artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-artifacts
+          path: |
+            playwright-report
+            test-results
+
+  column-contract:
+    if: github.event_name == 'workflow_dispatch' && inputs.run_column_contracts
+    runs-on: ubuntu-latest
+    env:
+      RUN_COLUMN_CONTRACT_TESTS: "1"
+      COLUMN_API_KEY: ${{ secrets.COLUMN_SANDBOX_API_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run test:column
